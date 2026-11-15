@@ -14,6 +14,11 @@ public enum MenuOption {
   UPDATE_USER(4, "Update user"),
   DELETE_USER(5, "Delete user"),
   LOGIN(6, "Login"),
+  LIST_SAMPLES(7, "List all samples"),
+  FIND_SAMPLE(8, "Find sample by ID"),
+  CREATE_SAMPLE(9, "Create sample"),
+  UPDATE_SAMPLE(10, "Update sample"),
+  DELETE_SAMPLE(11, "Delete sample"),
   EXIT(0, "Exit");
 
   private final int number;
