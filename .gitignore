@@ -40,3 +40,8 @@ build/
 .idea/
 *.log
 
+
+# Reportes generados y secretos locales
+reportes/
+.env
+application-local.properties

@@ -19,6 +19,7 @@ public enum MenuOption {
   CREATE_SAMPLE(9, "Create sample"),
   UPDATE_SAMPLE(10, "Update sample"),
   DELETE_SAMPLE(11, "Delete sample"),
+  LABORATORY_REPORTS(12, "Laboratory queries and report export"),
   EXIT(0, "Exit");
 
   private final int number;

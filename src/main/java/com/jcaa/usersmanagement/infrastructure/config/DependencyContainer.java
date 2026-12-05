@@ -1,6 +1,9 @@
 package com.jcaa.usersmanagement.infrastructure.config;
 
 import com.jcaa.usersmanagement.application.port.in.CreateSampleUseCase;
+import com.jcaa.usersmanagement.application.service.GenerateLaboratoryReportService;
+import com.jcaa.usersmanagement.infrastructure.adapter.persistence.repository.LaboratoryQueryJdbcAdapter;
+import com.jcaa.usersmanagement.application.port.out.EmailSenderPort;
 import com.jcaa.usersmanagement.application.port.in.CreateUserUseCase;
 import com.jcaa.usersmanagement.application.port.in.DeleteSampleUseCase;
 import com.jcaa.usersmanagement.application.port.in.DeleteUserUseCase;
@@ -52,6 +55,8 @@ public final class DependencyContainer {
 
   private final UserController userController;
   private final SampleController sampleController;
+  private final GenerateLaboratoryReportService reportService;
+  private final EmailSenderPort emailSender;
 
   public DependencyContainer() {
     final AppProperties properties = new AppProperties();
@@ -60,9 +65,11 @@ public final class DependencyContainer {
     final UserRepositoryMySQL userRepository = new UserRepositoryMySQL(connection);
     final SampleRepositoryMySQL sampleRepository = new SampleRepositoryMySQL(connection);
 
-    final JavaMailEmailSenderAdapter emailSender =
+    final JavaMailEmailSenderAdapter emailSenderAdapter =
         new JavaMailEmailSenderAdapter(buildSmtpConfig(properties));
-    final EmailNotificationService emailNotification = new EmailNotificationService(emailSender);
+    this.emailSender = emailSenderAdapter;
+    this.reportService = new GenerateLaboratoryReportService(new LaboratoryQueryJdbcAdapter(connection));
+    final EmailNotificationService emailNotification = new EmailNotificationService(emailSenderAdapter);
 
     // Construir Validator para las validaciones en la capa de aplicación
     final Validator validator = ValidatorProvider.buildValidator();
@@ -112,6 +119,9 @@ public final class DependencyContainer {
   public UserController userController() {
     return userController;
   }
+
+  public GenerateLaboratoryReportService reportService() { return reportService; }
+  public EmailSenderPort emailSender() { return emailSender; }
 
   private static Connection buildDatabaseConnection(final AppProperties properties) {
     final DatabaseConfig config =

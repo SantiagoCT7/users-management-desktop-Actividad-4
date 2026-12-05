@@ -9,6 +9,9 @@ import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.Fi
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.ListSamplesHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.ListUsersHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.LoginHandler;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.LaboratoryReportsHandler;
+import com.jcaa.usersmanagement.application.service.GenerateLaboratoryReportService;
+import com.jcaa.usersmanagement.application.port.out.EmailSenderPort;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.OperationHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.UpdateSampleHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.UpdateUserHandler;
@@ -37,6 +40,8 @@ public final class UserManagementCli {
   private final UserController userController;
   private final SampleController sampleController;
   private final ConsoleIO console;
+  private final GenerateLaboratoryReportService reportService;
+  private final EmailSenderPort emailSender;
 
   public void start() {
     console.println(BANNER);
@@ -89,7 +94,8 @@ public final class UserManagementCli {
         Map.entry(MenuOption.FIND_SAMPLE,   new FindSampleByIdHandler(sampleController, console, samplePrinter)),
         Map.entry(MenuOption.CREATE_SAMPLE, new CreateSampleHandler(sampleController, console, samplePrinter)),
         Map.entry(MenuOption.UPDATE_SAMPLE, new UpdateSampleHandler(sampleController, console, samplePrinter)),
-        Map.entry(MenuOption.DELETE_SAMPLE, new DeleteSampleHandler(sampleController, console)));
+        Map.entry(MenuOption.DELETE_SAMPLE, new DeleteSampleHandler(sampleController, console)),
+        Map.entry(MenuOption.LABORATORY_REPORTS, new LaboratoryReportsHandler(reportService, emailSender, console)));
   }
 
   private void printMenu() {

@@ -33,8 +33,11 @@ public final class AppProperties {
   }
 
   public String get(final String key) {
-    final String value = properties.getProperty(key);
-    Objects.requireNonNull(value, "Property not found in " + PROPERTIES_FILE + ": " + key);
+    final String environmentKey = key.toUpperCase(java.util.Locale.ROOT).replace('.', '_');
+    final String environmentValue = System.getenv(environmentKey);
+    final String value = (environmentValue == null || environmentValue.isBlank())
+        ? properties.getProperty(key) : environmentValue;
+    Objects.requireNonNull(value, "Property not found in " + PROPERTIES_FILE + " or environment: " + key);
     return value;
   }
 
