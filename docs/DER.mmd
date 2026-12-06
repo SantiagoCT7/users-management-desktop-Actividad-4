@@ -1,0 +1,76 @@
+erDiagram
+    CUSTOMERS ||--o{ BATCHES : "es dueno de"
+    BATCHES   ||--o{ SAMPLES : "se toma de (batch_code, logica)"
+    SAMPLES   ||--o{ TESTS : "se reutiliza en"
+    TEST_TYPES ||--o{ TESTS : "clasifica"
+    USERS     ||--o{ TESTS : "analista realiza"
+    TESTS     ||--o{ MEASUREMENTS : "registra"
+    BATCHES   ||--o{ CERTIFICATES : "avala"
+    USERS     |o--o{ CERTIFICATES : "director firma"
+
+    CUSTOMERS {
+        varchar20 id PK
+        varchar150 name
+        varchar150 contact_email
+        varchar30 phone
+        varchar80 city
+        varchar80 region
+        date registered_at
+    }
+    BATCHES {
+        varchar50 batch_code PK
+        varchar20 customer_id FK
+        date produced_date
+        int units
+    }
+    SAMPLES {
+        varchar36 id PK "codigo unico del jefe de laboratorio"
+        varchar150 product_name
+        varchar50 batch_code "referencia logica a BATCHES"
+        date received_date
+        enum status
+        datetime created_at
+        datetime updated_at
+    }
+    TEST_TYPES {
+        int id PK
+        varchar20 code UK
+        varchar120 name
+        varchar20 unit
+        decimal min_required
+        decimal max_allowed
+        decimal price
+    }
+    TESTS {
+        int id PK
+        varchar36 sample_id FK
+        int test_type_id FK
+        varchar36 analyst_id FK
+        date performed_at
+        enum result
+        decimal fee
+    }
+    MEASUREMENTS {
+        int id PK
+        int test_id FK
+        varchar80 parameter
+        decimal measured_value
+        varchar20 unit
+    }
+    CERTIFICATES {
+        int id PK
+        varchar50 batch_code FK
+        date issued_at
+        varchar36 signed_by FK
+        enum status
+    }
+    USERS {
+        varchar36 id PK
+        varchar100 name
+        varchar150 email UK
+        varchar255 password
+        enum role
+        enum status
+        datetime created_at
+        datetime updated_at
+    }
