@@ -1,107 +1,66 @@
 package com.jcaa.usersmanagement.infrastructure.config;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
 
-import com.jcaa.usersmanagement.infrastructure.adapter.persistence.exception.PersistenceException;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.controller.ReportController;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.controller.SampleController;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.controller.UserController;
-import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.SQLException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
 import org.mockito.MockedStatic;
-import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
  * Tests for DependencyContainer.
  *
- * <p>Covers: full wiring succeeds and exposes a non-null UserController, the same UserController
- * instance is returned on every call (immutable composition graph), and a database connection
- * failure during construction propagates as PersistenceException. DriverManager is mocked
- * statically so no real database is required.
+ * <p>Covers: full wiring exposes non-null controllers, the same controller instance is returned on
+ * every call (immutable composition graph), and the composition root does not open any database
+ * connection while it is being built. The connection is lazy so the console can start even when
+ * the remote database is down; the failure is reported only by the operations that need it.
+ * DriverManager is mocked statically so no real database is required.
  */
 @DisplayName("DependencyContainer")
-@ExtendWith(MockitoExtension.class)
 class DependencyContainerTest {
 
-  @Mock private Connection mockConnection;
-
-  // ── constructor + userController() — happy path
-
   @Test
-  @DisplayName(
-      "constructor wires all dependencies and userController() returns a non-null UserController")
-  void shouldWireAllDependenciesAndExposeNonNullUserController() {
-    // Arrange
-    try (final MockedStatic<DriverManager> mockedDriverManager = mockStatic(DriverManager.class)) {
-      mockedDriverManager
-          .when(
-              () ->
-                  DriverManager.getConnection(
-                      any(String.class), any(String.class), any(String.class)))
-          .thenReturn(mockConnection);
-
-      // Act
+  @DisplayName("constructor wires all dependencies and exposes non-null controllers")
+  void shouldWireAllDependenciesAndExposeNonNullControllers() {
+    try (final MockedStatic<DriverManager> ignored = mockStatic(DriverManager.class)) {
       final DependencyContainer container = new DependencyContainer();
 
-      // Assert
-      assertNotNull(
-          container.userController(),
-          "userController() must return a non-null UserController after successful construction");
+      final UserController userController = container.userController();
+      final SampleController sampleController = container.sampleController();
+      final ReportController reportController = container.reportController();
+
+      assertNotNull(userController, "userController() must be wired by the container");
+      assertNotNull(sampleController, "sampleController() must be wired by the container");
+      assertNotNull(reportController, "reportController() must be wired by the container");
     }
   }
 
-  // ── userController() — immutable composition graph
-
   @Test
-  @DisplayName("userController() returns the same UserController instance on every call")
-  void shouldReturnTheSameUserControllerInstanceOnEveryCall() {
-    // Arrange
-    try (final MockedStatic<DriverManager> mockedDriverManager = mockStatic(DriverManager.class)) {
-      mockedDriverManager
-          .when(
-              () ->
-                  DriverManager.getConnection(
-                      any(String.class), any(String.class), any(String.class)))
-          .thenReturn(mockConnection);
+  @DisplayName("controllers return the same instance on every call")
+  void shouldReturnTheSameInstancesOnEveryCall() {
+    try (final MockedStatic<DriverManager> ignored = mockStatic(DriverManager.class)) {
       final DependencyContainer container = new DependencyContainer();
 
-      // Act
-      final UserController first = container.userController();
-      final UserController second = container.userController();
-
-      // Assert
-      assertSame(first, second, "userController() must return the same instance on every call");
+      assertSame(container.userController(), container.userController());
+      assertSame(container.reportController(), container.reportController());
     }
   }
 
-  // ── constructor — database failure → PersistenceException
-
   @Test
-  @DisplayName("constructor propagates PersistenceException when the database connection fails")
-  void shouldPropagatePersistenceExceptionWhenDatabaseConnectionFails() {
-    // Arrange — exception built before the static mock to avoid intercepting DriverManager
-    // internal calls during SQLException construction
-    final SQLException cause = new SQLException("Connection refused");
+  @DisplayName("constructor does not open a database connection (lazy connection)")
+  void shouldNotOpenDatabaseConnectionWhileWiring() {
     try (final MockedStatic<DriverManager> mockedDriverManager = mockStatic(DriverManager.class)) {
-      mockedDriverManager
-          .when(
-              () ->
-                  DriverManager.getConnection(
-                      any(String.class), any(String.class), any(String.class)))
-          .thenThrow(cause);
-
-      // Act & Assert
-      assertThrows(
-          PersistenceException.class,
+      assertDoesNotThrow(
           DependencyContainer::new,
-          "PersistenceException must propagate without wrapping when DriverManager throws SQLException");
+          "the console must start even if the remote database is down; failures surface on use");
+
+      mockedDriverManager.verifyNoInteractions();
     }
   }
 }

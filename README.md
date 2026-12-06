@@ -3,8 +3,9 @@
 Aplicación Desktop (CLI) en Java 17 con **arquitectura hexagonal + DDD**.
 
 - Casos de uso originales: CRUDL y login de **Usuarios** (`User`).
-- **Extensión CEA (Laboratorio de control de calidad):** CRUDL de **Muestras** (`Sample`),
-  la muestra tomada de un lote de producto sobre la que se realizan los ensayos.
+- **CEA (Laboratorio de control de calidad):** CRUDL de **Muestras** (`Sample`) — Actividad 3.
+- **Actividad 4:** cinco consultas del CEA con JDBC sobre una **base de datos remota**, exportación a
+  **JSON / Excel / PDF** (patrón Strategy) y **notificación por correo** (SMTP).
 
 ## Entidad Sample
 
@@ -21,84 +22,178 @@ Aplicación Desktop (CLI) en Java 17 con **arquitectura hexagonal + DDD**.
 | Concepto | Ubicación |
 |----------|-----------|
 | Dominio | `domain/{model,valueobject,enums,exception}` |
-| Puertos de entrada | `application/port/in/*SampleUseCase` |
-| Puertos de salida | `application/port/out/*SamplePort` |
-| Casos de uso | `application/service/*SampleService` |
-| Adaptador de salida (MySQL, JDBC puro, sin ORM) | `infrastructure/adapter/persistence/repository/SampleRepositoryMySQL` |
+| Puertos de entrada | `application/port/in/*UseCase` |
+| Puertos de salida | `application/port/out/*Port`, `ReportExporter` |
+| Casos de uso | `application/service/*Service` |
+| Adaptador de salida (MySQL, JDBC puro, sin ORM) | `infrastructure/adapter/persistence/repository/{SampleRepositoryMySQL,LabReportQueryJdbcAdapter}` |
+| Adaptadores de exportación (Strategy) | `infrastructure/adapter/export/{Json,Excel,Pdf}ReportExporter` |
+| Adaptador de correo (SMTP) | `infrastructure/adapter/email/JavaMailEmailSenderAdapter` |
 | Adaptador de entrada (CLI) | `infrastructure/entrypoint/desktop/{controller,cli}` |
 | Composición | `infrastructure/config/DependencyContainer` |
 
-Flujo: `CLI handler → SampleController → *SampleUseCase (puerto in) → *SampleService → *SamplePort (puerto out) → SampleRepositoryMySQL → MySQL`.
+---
 
-## Base de datos
+# Actividad 4 — Consultas, base remota, exportación y notificación
 
-Script tipo backup: `database/backup_crud_laboratorio.sql` (MySQL local).
-Configura `src/main/resources/application.properties` con host, puerto, nombre (`crud_usuarios`), usuario y clave.
+## 1. Menú de consola
 
-## Ejecución
+| Opción | Descripción |
+|--------|-------------|
+| 1–6 | Usuarios (sin cambios) |
+| 7–11 | Muestras (sin cambios) |
+| **12** | Consulta 1 – Clientes registrados |
+| **13** | Consulta 2 – Historial de ensayos de un cliente |
+| **14** | Consulta 3 – Ensayos realizados en un periodo |
+| **15** | Consulta 4 – Productos más ensayados |
+| **16** | Consulta 5 – Clientes facturados por encima de un monto |
+| **17** | Exportar el último resultado (JSON / Excel / PDF) |
+| **18** | Enviar la notificación por correo del último archivo exportado |
+
+Cada consulta (12–16) imprime la tabla y pregunta si se desea exportar; después de exportar ofrece enviar el correo.
+El mismo resultado puede exportarse varias veces (una por formato) con la opción 17.
+
+## 2. Consultas implementadas
+
+Se tomaron del listado del CEA y se adaptaron al vocabulario del laboratorio: *clientes* = empresas que envían
+productos, *compras / ventas* = ensayos facturados. SQL completo con valores de ejemplo en
+[`database/03_consultas_actividad4.sql`](database/03_consultas_actividad4.sql); el código está en
+`LabReportQueryJdbcAdapter` y usa `PreparedStatement` para todos los valores ingresados.
+
+| N.º menú | Enunciado original del CEA | Filtros | Tipo |
+|----------|----------------------------|---------|------|
+| 12 | #1 Lista de todos los clientes registrados en el sistema | `region` (opcional; vacío = todas) | Filtro parametrizado |
+| 13 | #9 Historial de compras de un cliente específico | `customer_id` | Cruce de 5 tablas |
+| 14 | #23 Detalles de las compras realizadas durante un período de tiempo específico | `from`, `to` (`yyyy-MM-dd`) | Cruce de 4 tablas + rango de fechas |
+| 15 | #8 Detalles de los productos más vendidos | `since` (def. `2026-01-01`), `limit` (def. 5) | **Agregación** (COUNT, SUM) |
+| 16 | #16 Lista de clientes con compras superiores a cierto monto | `min_amount` | **Agregación** (GROUP BY + HAVING) |
+
+### Resultado esperado con los datos de prueba (`02_dml_laboratorio.sql`)
+
+**12 – región vacía:** 6 clientes (CLI-001 … CLI-006) ordenados por nombre. Con `Caribe`: 2 filas
+(`CLI-005 Frigorifico Costa Norte`, `CLI-001 Lacteos del Caribe S.A.`).
+
+**13 – `CLI-001`:** 7 ensayos, del más reciente al más antiguo (primera fila: `2026-11-14 | MUE-005 | Protein content | PASSED | 75000.00`).
+`CLI-006` no tiene ensayos y devuelve 0 filas.
+
+**14 – `2026-11-10` a `2026-11-20`:** 6 ensayos (ids 8 a 13), desde `2026-11-12 MUE-003 Moisture (Diana Rios, PENDING)` hasta `2026-11-19 MUE-007 Fat content (Carlos Pardo, FAILED)`.
+
+**15 – desde `2026-01-01`, límite 5:**
+
+| product_name | samples | total_tests | passed_tests | billed_amount |
+|--------------|---------|-------------|--------------|---------------|
+| Leche entera UHT | 3 | 7 | 7 | 545000.00 |
+| Yogurt natural | 2 | 3 | 1 | 275000.00 |
+| Jugo de naranja | 2 | 3 | 2 | 190000.00 |
+| Queso campesino | 2 | 3 | 1 | 150000.00 |
+| Carne molida de res | 1 | 2 | 2 | 195000.00 |
+
+Orden: primero por `total_tests`; los empates se desempatan por `billed_amount` (mayor primero). Por eso *Carne molida de res* (2 ensayos) queda al final.
+
+**16 – monto mínimo `250000`:**
+
+| customer_id | customer_name | city | total_tests | billed_amount |
+|-------------|---------------|------|-------------|---------------|
+| CLI-001 | Lacteos del Caribe S.A. | Cartagena | 7 | 545000.00 |
+| CLI-005 | Frigorifico Costa Norte | Barranquilla | 4 | 300000.00 |
+| CLI-002 | Alimentos Andinos Ltda. | Bogota | 3 | 275000.00 |
+
+## 3. Base de datos remota
+
+El proyecto usa **MySQL**; los servicios *Aiven for MySQL* y *TiDB Cloud* son compatibles, por lo que se reutiliza el
+mismo adaptador JDBC y solo cambia la configuración de conexión (`db.*` y `db.ssl.mode=REQUIRED`).
+
+Scripts (en `database/`):
+
+| Archivo | Contenido |
+|---------|-----------|
+| `01_ddl_laboratorio.sql` | **DDL**: crea las 8 tablas (`users`, `samples` idénticas a la Actividad 3, más `customers`, `batches`, `test_types`, `tests`, `measurements`, `certificates`) |
+| `02_dml_laboratorio.sql` | **DML**: datos de prueba ficticios |
+| `03_consultas_actividad4.sql` | Las 5 consultas con valores de ejemplo |
+| `backup_crud_laboratorio.sql` | Script local de la Actividad 3 (se conserva) |
+
+Pasos de migración:
+
+1. Crear el servicio MySQL en Aiven (o TiDB Cloud) y copiar *host, puerto, base, usuario y contraseña*.
+2. Ejecutar el DDL y luego el DML sobre la base remota (`mysql --ssl-mode=REQUIRED -h HOST -P PUERTO -u USUARIO -p BASE < database/01_ddl_laboratorio.sql`, y lo mismo con `02_...`; o desde MySQL Workbench / DBeaver).
+3. Configurar las credenciales **fuera del repositorio** (sección 5) y ejecutar las consultas 12–16.
+
+Modelos: DER en [`docs/DER.md`](docs/DER.md) (imagen `docs/DER.png`, fuente `docs/DER.mmd`) y modelo relacional en
+[`docs/modelo-relacional.md`](docs/modelo-relacional.md). Coinciden con los scripts DDL/DML.
+
+## 4. Exportación (patrón Strategy)
+
+```
+ReportExporter  (contrato común: application/port/out)
+ ├─ JsonReportExporter    → .json
+ ├─ ExcelReportExporter   → .xlsx  (hoja "Result" + hoja "Info")
+ └─ PdfReportExporter     → .pdf   (A4 horizontal, encabezado repetido por página)
+ExportReportService (contexto) elige la estrategia según ExportFormat
+```
+
+Los exportadores no usan librerías externas (el `pom.xml` no cambia). Los archivos se guardan en `exports/`
+(configurable con `report.output.dir`) con el nombre `<codigo-consulta>_<yyyyMMdd_HHmmss>.<ext>`.
+La carpeta `exports/` está en `.gitignore`.
+
+## 5. Configuración y seguridad (parámetros para el docente)
+
+`src/main/resources/application.properties` contiene **solo valores de ejemplo**. Los valores reales se leen, en este orden
+(gana el último):
+
+1. `application.properties` del classpath (placeholders).
+2. Archivo externo: la ruta de la variable `USERS_MANAGEMENT_CONFIG`, o `~/.users-management/application.properties`.
+   Plantilla: [`config/application-local.properties.example`](config/application-local.properties.example).
+3. Variables de entorno (clave en mayúsculas y con `_`).
+
+| Propiedad | Variable de entorno | Descripción |
+|-----------|--------------------|-------------|
+| `db.host` | `DB_HOST` | Host del servicio MySQL remoto |
+| `db.port` | `DB_PORT` | Puerto |
+| `db.name` | `DB_NAME` | Nombre de la base |
+| `db.username` | `DB_USERNAME` | Usuario |
+| `db.password` | `DB_PASSWORD` | Contraseña (nunca en el repositorio) |
+| `db.ssl.mode` | `DB_SSL_MODE` | `REQUIRED` en Aiven / TiDB Cloud; `DISABLED` en local |
+| `smtp.host` / `smtp.port` | `SMTP_HOST` / `SMTP_PORT` | Brevo: `smtp-relay.brevo.com` / `587` (STARTTLS) |
+| `smtp.username` / `smtp.password` | `SMTP_USERNAME` / `SMTP_PASSWORD` | Login SMTP y clave SMTP de Brevo |
+| `smtp.from.address` / `smtp.from.name` | `SMTP_FROM_ADDRESS` / `SMTP_FROM_NAME` | Remitente verificado |
+| `report.notification.to` | `REPORT_NOTIFICATION_TO` | Cuenta de prueba que recibe la notificación |
+| `report.output.dir` | `REPORT_OUTPUT_DIR` | Carpeta de exportación (por defecto `exports`) |
+
+Ejemplo en PowerShell:
+
+```powershell
+$env:DB_HOST="mysql-xxxx.aivencloud.com"; $env:DB_PORT="12345"; $env:DB_NAME="defaultdb"
+$env:DB_USERNAME="avnadmin"; $env:DB_PASSWORD="***"; $env:DB_SSL_MODE="REQUIRED"
+$env:SMTP_HOST="smtp-relay.brevo.com"; $env:SMTP_PORT="587"
+$env:SMTP_USERNAME="***"; $env:SMTP_PASSWORD="***"; $env:SMTP_FROM_ADDRESS="remitente@dominio.com"
+$env:REPORT_NOTIFICATION_TO="cuenta-de-prueba@gmail.com"
+mvn compile exec:java -Dexec.mainClass=com.jcaa.usersmanagement.Main
+```
+
+Medidas de seguridad: las contraseñas no se versionan; `DatabaseConfig` y `SmtpConfig` ocultan la contraseña en `toString()`;
+todas las consultas usan `PreparedStatement`; las consultas, los archivos exportados y el correo **no incluyen** contraseñas
+(la tabla `users` solo se consulta por `name`); los datos de prueba son ficticios.
+
+## 6. Manejo de fallos
+
+| Situación | Comportamiento |
+|-----------|----------------|
+| Base remota caída o credenciales inválidas | La consola arranca igual (conexión perezosa). La consulta muestra `[DATABASE ERROR] ...` y vuelve al menú. Timeout de conexión: 10 s. |
+| Falla el correo (SMTP caído, clave inválida) | El archivo exportado **se conserva**. La consola muestra por separado `Export status : OK` y `Notification status : FAILED - <causa>`. Timeout SMTP: 10 s. |
+| Filtro inválido (fecha, número) | Mensaje `Invalid filter: ...` sin tocar la base. |
+
+Para provocar los fallos en la sustentación: usar un `DB_HOST` o `DB_PASSWORD` incorrecto, y un `SMTP_PASSWORD` incorrecto.
+
+## 7. Ejecución
 
 ```bash
 mvn clean test
 mvn compile exec:java -Dexec.mainClass=com.jcaa.usersmanagement.Main
 ```
-Menú CLI: opciones 1–6 usuarios (originales), 7–11 muestras (List, Find, Create, Update, Delete).
 
+## 8. Flujo de una consulta (para la sustentación)
 
-## Actividad 4 — Consultas, reportes y notificaciones
-
-### Alcance del CEA y consultas implementadas
-El documento CEA combina requisitos de un **laboratorio de control de calidad** (muestras, ensayos, medidas y certificados; páginas 1–3) con un listado de consultas de **ventas/inventario** (páginas 3–5). Son dominios distintos. Para mantener consistencia con los requisitos funcionales del laboratorio ya implementados en Actividad 3, esta entrega incorpora cinco consultas del laboratorio. Antes de sustentar, confirma con el docente si acepta esta adaptación o si exige seleccionar literalmente cinco consultas del listado comercial. No se afirma que estas cinco sean enunciados literales de ese listado.
-
-1. Ensayos realizados por lote — filtro: código de lote; cruza muestras, ensayos y tipos de ensayo.
-2. Medidas registradas por ensayo — filtro: código de ensayo; cruza ensayos, muestras y medidas.
-3. Cantidad de ensayos por tipo — agregación `COUNT` y sumas condicionales; sin filtro.
-4. Ensayos que no cumplen los criterios — filtro: código de lote; identifica resultados no satisfactorios.
-5. Certificados emitidos por lote — filtro: código de lote; muestra fecha, firma y estado.
-
-### Arquitectura
-- Puerto de salida: `application/port/out/LaboratoryQueryPort`.
-- Adaptador JDBC: `infrastructure/adapter/persistence/repository/LaboratoryQueryJdbcAdapter` (usa `PreparedStatement`).
-- Caso de uso: `application/service/GenerateLaboratoryReportService`.
-- Strategy: `ReportExporter` y sus estrategias `JsonReportExporter`, `ExcelReportExporter`, `PdfReportExporter`; `ReportExporterFactory` selecciona formato.
-- Entrada: opción 12 del menú de consola (`LaboratoryReportsHandler`).
-- Correo: reutiliza `EmailSenderPort` y `JavaMailEmailSenderAdapter` existentes.
-
-### Base de datos remota
-Ejecuta primero el script de Actividad 3 y luego `database/actividad_4_ddl_dml.sql` sobre la misma base MySQL remota. El script agrega tipos de ensayo, ensayos, medidas y certificados, e incluye datos de demostración. El adaptador utiliza la conexión JDBC compartida que ya crea `DependencyContainer`; por tanto, configura `src/main/resources/application.properties` con los datos de tu servicio MySQL remoto. La URL JDBC usa `sslMode=REQUIRED`; verifica los requisitos TLS/certificado específicos del proveedor.
-
-### Dependencias nuevas
-Se añadieron Apache POI para `.xlsx` y Apache PDFBox para `.pdf`. JSON se genera directamente. Requiere Java 17 y Maven.
-
-### Configuración SMTP y seguridad
-Configura los parámetros mediante variables de entorno (tienen prioridad sobre `application.properties`): `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS` y `SMTP_FROM_NAME`. `AppProperties` aplica esta prioridad sin modificar el archivo versionado. Para pruebas locales también puedes editar `application.properties`, pero no hagas commit de secretos. No incluyas contraseñas en reportes ni correos.
-
-### Ejecución
-1. Ejecuta `database/actividad_4_ddl_dml.sql` en la base remota.
-2. Configura conexión y SMTP.
-3. Ejecuta `mvn clean test` y luego `mvn compile exec:java -Dexec.mainClass=com.jcaa.usersmanagement.Main`.
-4. Selecciona `[12] Laboratory queries and report export`, una consulta, su filtro, formato y opcionalmente correo.
-5. Los reportes quedan en la carpeta `reportes/`. Si falla el correo, el archivo exportado se conserva.
-
-### Limitaciones que debes validar antes de entregar
-- Las consultas 1, 2, 4 y 5 requieren registros asociados a los códigos indicados; los datos de demostración usan `LOTE-2026-001`, `LOTE-2026-014`, `MUE-001`, `MUE-002`, `ENS-001` a `ENS-003`.
-- El PDF de esta implementación presenta hasta 48 filas en una página; para grandes volúmenes conviene paginar.
-- La conexión remota y SMTP solo funcionarán después de introducir credenciales válidas del proveedor.
-- El esquema de certificados registra la firma como texto de demostración; no equivale a una firma digital criptográfica.
-
-### Resultados esperados con los datos de demostración
-
-Después de ejecutar `database/actividad_4_ddl_dml.sql`, los resultados orientativos son:
-
-| Consulta | Entrada | Resultado esperado |
-|---|---|---|
-| 1 | `LOTE-2026-001` | Dos ensayos: `ENS-001` (Acidez) y `ENS-002` (Temperatura), asociados a `MUE-001`. |
-| 2 | `ENS-001` | Una medida: Acidez = 6.5 pH, observación “Dentro del rango”. |
-| 3 | Sin filtro | Acidez: 2 ensayos (1 satisfactorio y 1 no satisfactorio); Temperatura: 1 (satisfactorio); Densidad: 0. |
-| 4 | `LOTE-2026-014` | Un ensayo no satisfactorio: `ENS-003`, muestra `MUE-002`, Acidez 5.4 pH. |
-| 5 | `LOTE-2026-001` | Un certificado: `CERT-001`, estado `VALID`, con firma de demostración. |
-
-Estos resultados corresponden exclusivamente a los datos semilla incluidos en el script; cambiar los datos cambia los resultados.
-
-### Flujo Git sugerido
-
-El enunciado limita cada Pull Request a un máximo de 10 archivos modificados o creados. Divide los cambios en ramas cortas y PR pequeños, por ejemplo: (1) esquema SQL + documentación de consultas; (2) puerto, caso de uso y adaptador JDBC; (3) contrato Strategy y exportadores; (4) integración del menú, correo y configuración. Abre cada PR hacia `main` en tu fork y evita commits directos a `main`. Ajusta cada grupo para que ningún PR supere los 10 archivos.
+`Main` → `UserManagementCli` (menú, `MenuOption.REPORT_*`) → `RunReportHandler` → `ReportController` →
+`RunLabReportUseCase` (puerto de entrada) → `RunLabReportService` (valida filtros) → `LabReportQueryPort` (puerto de salida) →
+`LabReportQueryJdbcAdapter` (SQL + `PreparedStatement`) → MySQL remoto →
+`ReportResult` → `ExportReportService` → `ReportExporter` (`Json/Excel/Pdf`) → archivo →
+`ReportNotificationService` → `EmailSenderPort` → `JavaMailEmailSenderAdapter` → SMTP (Brevo).

@@ -19,7 +19,13 @@ public enum MenuOption {
   CREATE_SAMPLE(9, "Create sample"),
   UPDATE_SAMPLE(10, "Update sample"),
   DELETE_SAMPLE(11, "Delete sample"),
-  LABORATORY_REPORTS(12, "Laboratory queries and report export"),
+  REPORT_CUSTOMERS(12, "Report 1 - Registered customers (filter: region)"),
+  REPORT_CUSTOMER_HISTORY(13, "Report 2 - Test history of a customer (filter: customer ID)"),
+  REPORT_TESTS_PERIOD(14, "Report 3 - Tests performed in a period (filter: dates)"),
+  REPORT_TOP_PRODUCTS(15, "Report 4 - Most tested products (aggregation)"),
+  REPORT_CUSTOMERS_AMOUNT(16, "Report 5 - Customers billed above an amount (aggregation)"),
+  EXPORT_REPORT(17, "Export last report (JSON / Excel / PDF)"),
+  NOTIFY_REPORT(18, "Send e-mail notification of the last export"),
   EXIT(0, "Exit");
 
   private final int number;

@@ -6,19 +6,23 @@ import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.De
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.DeleteUserHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.FindSampleByIdHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.FindUserByIdHandler;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.ExportReportHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.ListSamplesHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.ListUsersHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.LoginHandler;
-import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.LaboratoryReportsHandler;
-import com.jcaa.usersmanagement.application.service.GenerateLaboratoryReportService;
-import com.jcaa.usersmanagement.application.port.out.EmailSenderPort;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.NotifyReportHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.OperationHandler;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.RunReportHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.UpdateSampleHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.handler.UpdateUserHandler;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.io.ConsoleIO;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.io.ReportResultPrinter;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.io.SampleResponsePrinter;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.io.UserResponsePrinter;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.menu.MenuOption;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.cli.session.ReportSession;
+import com.jcaa.usersmanagement.domain.enums.LabReportType;
+import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.controller.ReportController;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.controller.SampleController;
 import com.jcaa.usersmanagement.infrastructure.entrypoint.desktop.controller.UserController;
 import jakarta.validation.ConstraintViolationException;
@@ -39,15 +43,14 @@ public final class UserManagementCli {
 
   private final UserController userController;
   private final SampleController sampleController;
+  private final ReportController reportController;
   private final ConsoleIO console;
-  private final GenerateLaboratoryReportService reportService;
-  private final EmailSenderPort emailSender;
 
   public void start() {
     console.println(BANNER);
     final UserResponsePrinter userPrinter = new UserResponsePrinter(console);
     final SampleResponsePrinter samplePrinter = new SampleResponsePrinter(console);
-    runLoop(buildHandlers(userPrinter, samplePrinter));
+    runLoop(buildHandlers(userPrinter, samplePrinter, new ReportResultPrinter(console)));
   }
 
   private void runLoop(final Map<MenuOption, OperationHandler> handlers) {
@@ -82,7 +85,16 @@ public final class UserManagementCli {
   }
 
   private Map<MenuOption, OperationHandler> buildHandlers(
-      final UserResponsePrinter userPrinter, final SampleResponsePrinter samplePrinter) {
+      final UserResponsePrinter userPrinter,
+      final SampleResponsePrinter samplePrinter,
+      final ReportResultPrinter reportPrinter) {
+    // Activity 4: notify <- export <- run (each handler can offer the next step)
+    final ReportSession session = new ReportSession();
+    final NotifyReportHandler notifyHandler =
+        new NotifyReportHandler(reportController, session, console);
+    final ExportReportHandler exportHandler =
+        new ExportReportHandler(reportController, session, console, notifyHandler);
+
     return Map.ofEntries(
         Map.entry(MenuOption.LIST_USERS,  new ListUsersHandler(userController, userPrinter)),
         Map.entry(MenuOption.FIND_USER,   new FindUserByIdHandler(userController, console, userPrinter)),
@@ -95,7 +107,26 @@ public final class UserManagementCli {
         Map.entry(MenuOption.CREATE_SAMPLE, new CreateSampleHandler(sampleController, console, samplePrinter)),
         Map.entry(MenuOption.UPDATE_SAMPLE, new UpdateSampleHandler(sampleController, console, samplePrinter)),
         Map.entry(MenuOption.DELETE_SAMPLE, new DeleteSampleHandler(sampleController, console)),
-        Map.entry(MenuOption.LABORATORY_REPORTS, new LaboratoryReportsHandler(reportService, emailSender, console)));
+        Map.entry(MenuOption.REPORT_CUSTOMERS,
+            reportHandler(LabReportType.CUSTOMERS_BY_REGION, session, reportPrinter, exportHandler)),
+        Map.entry(MenuOption.REPORT_CUSTOMER_HISTORY,
+            reportHandler(LabReportType.CUSTOMER_TEST_HISTORY, session, reportPrinter, exportHandler)),
+        Map.entry(MenuOption.REPORT_TESTS_PERIOD,
+            reportHandler(LabReportType.TESTS_BETWEEN_DATES, session, reportPrinter, exportHandler)),
+        Map.entry(MenuOption.REPORT_TOP_PRODUCTS,
+            reportHandler(LabReportType.MOST_TESTED_PRODUCTS, session, reportPrinter, exportHandler)),
+        Map.entry(MenuOption.REPORT_CUSTOMERS_AMOUNT,
+            reportHandler(LabReportType.CUSTOMERS_ABOVE_AMOUNT, session, reportPrinter, exportHandler)),
+        Map.entry(MenuOption.EXPORT_REPORT, exportHandler),
+        Map.entry(MenuOption.NOTIFY_REPORT, notifyHandler));
+  }
+
+  private OperationHandler reportHandler(
+      final LabReportType type,
+      final ReportSession session,
+      final ReportResultPrinter printer,
+      final OperationHandler exportHandler) {
+    return new RunReportHandler(type, reportController, session, console, printer, exportHandler);
   }
 
   private void printMenu() {

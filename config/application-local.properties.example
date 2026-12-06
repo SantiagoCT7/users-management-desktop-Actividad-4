@@ -1,0 +1,30 @@
+# =====================================================================
+# EJEMPLO de configuracion con credenciales REALES.
+# Copia este archivo FUERA del repositorio, por ejemplo:
+#   Windows : C:\Users\<tu-usuario>\.users-management\application.properties
+#   Linux/Mac: ~/.users-management/application.properties
+# o guardalo donde quieras y apunta la variable de entorno
+#   USERS_MANAGEMENT_CONFIG a su ruta completa.
+# Nunca subas el archivo con valores reales a GitHub.
+# =====================================================================
+
+# --- Base de datos remota (ejemplo Aiven for MySQL) -------------------
+db.host=mysql-xxxxxxxx-tu-proyecto.aivencloud.com
+db.port=12345
+db.name=defaultdb
+db.username=avnadmin
+db.password=PEGA_AQUI_LA_CLAVE
+db.ssl.mode=REQUIRED
+
+# --- SMTP (ejemplo Brevo) ---------------------------------------------
+smtp.host=smtp-relay.brevo.com
+smtp.port=587
+smtp.username=PEGA_AQUI_EL_LOGIN_SMTP
+smtp.password=PEGA_AQUI_LA_CLAVE_SMTP
+smtp.from.address=remitente-verificado@tu-dominio.com
+smtp.from.name=Laboratorio de Control de Calidad
+
+# --- Reportes ----------------------------------------------------------
+report.output.dir=exports
+report.notification.to=cuenta-de-prueba@gmail.com
+report.notification.name=Cuenta de prueba
